@@ -75,6 +75,9 @@
     background: color-mix(in srgb, var(--bg) 85%, transparent); border: 3px dashed var(--accent); pointer-events: none; }
   .error { color: var(--danger); font-size: 13px; }
   .hint { color: var(--muted); font-size: 12px; }
+  .banner { font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+            border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; line-height: 1.35; }
+  #engine button:disabled { opacity: .4; cursor: not-allowed; }
   .zoombar { display: flex; gap: 6px; }
   .zoombar button { padding: 4px 10px; }
 </style>
@@ -82,6 +85,7 @@
 <body>
 <aside>
   <h1>ImageToVector <span>· растр → SVG</span></h1>
+  <p class="banner hidden" id="clientBanner"></p>
 
   <div class="group">
     <button class="primary" id="pick">Выбрать фото…</button>
@@ -239,6 +243,46 @@ const fmt = {
 };
 let state = { engine: "vtracer", mode: "color", preset: "illustration" };
 let file = null, blob = null, svgText = "", svgUrl = null, ctrl = null, timer = null, showOrig = true;
+let backendReady = null;
+const staticHost = /\.github\.io$/i.test(location.hostname);
+
+async function hasBackend() {
+  if (backendReady !== null) return backendReady;
+  if (staticHost) { backendReady = false; return false; }
+  try {
+    const r = await fetch("/convert?engine=builtin&mode=color", {
+      method: "POST", body: new Blob([]), signal: AbortSignal.timeout(1200),
+    });
+    backendReady = r.status !== 404;
+  } catch { backendReady = false; }
+  return backendReady;
+}
+
+function builtinOptions() {
+  return {
+    mode: state.mode,
+    colors: $("colors").value,
+    threshold: $("autoThr").checked ? "auto" : $("threshold").value,
+    invert: $("invert").checked ? 1 : 0,
+    blur: $("blur").value,
+    epsilon: $("epsilon").value,
+    min_area: $("min_area").value,
+    smooth: $("smooth").checked ? 1 : 0,
+    corner: $("corner").value,
+    scale: $("scale").value,
+  };
+}
+
+function showSvg(text, stats) {
+  svgText = text;
+  if (svgUrl) URL.revokeObjectURL(svgUrl);
+  svgUrl = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
+  $("svgImg").src = svgUrl;
+  $("stats").textContent = `${(stats.bytes / 1024).toFixed(1)} КБ · путей: ${stats.paths} · ${stats.ms} мс`;
+  $("download").disabled = false;
+  $("err").textContent = "";
+  setBusy(false);
+}
 
 function sync() {
   for (const s of sliders) $(s + "Out").textContent = (fmt[s] || (v => v))($(s).value);
@@ -315,25 +359,30 @@ async function prepare() {
 async function convert() {
   if (!blob) return;
   ctrl?.abort(); ctrl = new AbortController();
+  const signal = ctrl.signal;
+  setBusy(true);
+  try {
+  const useClient = state.engine === "builtin" && !(await hasBackend());
+  if (useClient) {
+    const { vectorizeBuiltinBlob } = await import("./builtin-vectorize.js");
+    const { svg, paths, ms } = await vectorizeBuiltinBlob(blob, builtinOptions());
+    if (signal.aborted) return;
+    showSvg(svg, { bytes: new TextEncoder().encode(svg).length, paths, ms });
+    return;
+  }
+  if (state.engine === "vtracer" && !(await hasBackend())) {
+    throw new Error("vtracer только при локальном запуске (./run.command)");
+  }
   const q = new URLSearchParams({ engine: state.engine, mode: state.mode });
   for (const s of sliders) if (s !== "maxside" && s !== "threshold") q.set(s, $(s).value);
   for (const s of selects) q.set(s, $(s).value);
   for (const c of ["smooth", "invert", "adaptive"]) q.set(c, $(c).checked ? 1 : 0);
   q.set("threshold", $("autoThr").checked ? "auto" : $("threshold").value);
-  setBusy(true);
-  try {
-    const r = await fetch("/convert?" + q, { method: "POST", body: blob, signal: ctrl.signal });
+    const r = await fetch("/convert?" + q, { method: "POST", body: blob, signal });
     const text = await r.text();
     if (!r.ok) throw new Error(text);
-    svgText = text;
-    if (svgUrl) URL.revokeObjectURL(svgUrl);
-    svgUrl = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml" }));
-    $("svgImg").src = svgUrl;
     const s = JSON.parse(r.headers.get("X-Stats") || "{}");
-    $("stats").textContent = `${(s.bytes / 1024).toFixed(1)} КБ · путей: ${s.paths} · ${s.ms} мс`;
-    $("download").disabled = false;
-    $("err").textContent = "";
-    setBusy(false);
+    showSvg(text, { bytes: s.bytes || new TextEncoder().encode(text).length, paths: s.paths, ms: s.ms });
   } catch (e) {
     if (e.name === "AbortError") return;
     $("err").textContent = "Ошибка: " + e.message;
@@ -377,7 +426,22 @@ $("download").onclick = () => {
   a.click();
 };
 
-applyPreset("illustration");
+async function boot() {
+  const bh = await hasBackend();
+  if (!bh) {
+    state.engine = "builtin";
+    const vt = document.querySelector('#engine button[data-engine="vtracer"]');
+    vt.disabled = true;
+    vt.title = "Доступен только при локальном запуске";
+    const banner = $("clientBanner");
+    banner.textContent = staticHost
+      ? "Конвертация в браузере (встроенный движок). Для vtracer запустите проект локально."
+      : "Сервер не найден — работает встроенный движок в браузере.";
+    banner.classList.remove("hidden");
+  }
+  applyPreset("illustration");
+}
+boot();
 </script>
 </body>
 </html>

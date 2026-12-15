@@ -70,8 +70,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if urlparse(self.path).path in ("/", "/index.html"):
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            page = ROOT / "index.html"
+            if not page.is_file():
+                page = ROOT / "ui.html"
+            self._send(200, page.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/ui.html":
             self._send(200, (ROOT / "ui.html").read_bytes(), "text/html; charset=utf-8")
+        elif path == "/builtin-vectorize.js":
+            self._send(200, (ROOT / "builtin-vectorize.js").read_bytes(),
+                        "application/javascript; charset=utf-8")
         else:
             self._send(404, b"not found", "text/plain")
 
