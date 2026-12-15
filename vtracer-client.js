@@ -110,6 +110,24 @@ function fitSvg(svg, w0, h0, w, h) {
   return svg.replace(/<svg\b[^>]*>/, root);
 }
 
+/** Параметры встроенного движка → ближайшие аналоги vtracer (для GitHub Pages). */
+export function mapBuiltinUiOptions(opt) {
+  const area = Math.max(0, +opt.min_area || 4);
+  return {
+    ...opt,
+    speckle: Math.max(1, Math.round(Math.sqrt(area))),
+    simplify: +opt.epsilon || 0,
+    curve: +opt.smooth ? "spline" : "polygon",
+    clustering: opt.mode === "bw" ? "binary" : "color",
+    hierarchical: "stacked",
+    color_precision: 6,
+    layer_difference: 16,
+    length_threshold: 4,
+    splice_threshold: 45,
+    adaptive: 0,
+  };
+}
+
 /** @param {Blob} blob @param {object} opt — поля с UI */
 export async function vectorizeVtracerBlob(blob, opt) {
   const t0 = performance.now();

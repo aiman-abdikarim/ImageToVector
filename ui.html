@@ -375,15 +375,9 @@ async function convert() {
   try {
   const useClient = !(await hasBackend());
   if (useClient) {
-    const opt = traceOptionsFromUi();
-    if (state.engine === "builtin") {
-      const { vectorizeBuiltinBlob } = await import("./builtin-vectorize.js");
-      const { svg, paths, ms } = await vectorizeBuiltinBlob(blob, opt);
-      if (signal.aborted) return;
-      showSvg(svg, { bytes: new TextEncoder().encode(svg).length, paths, ms });
-      return;
-    }
-    const { vectorizeVtracerBlob } = await import("./vtracer-client.js");
+    const { vectorizeVtracerBlob, mapBuiltinUiOptions } = await import("./vtracer-client.js");
+    let opt = traceOptionsFromUi();
+    if (state.engine === "builtin") opt = mapBuiltinUiOptions(opt);
     const { svg, paths, ms, bytes } = await vectorizeVtracerBlob(blob, opt);
     if (signal.aborted) return;
     showSvg(svg, { bytes, paths, ms });
