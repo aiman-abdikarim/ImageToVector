@@ -25,11 +25,13 @@ export async function vectorizeBuiltinBlob(blob, opt) {
   const rgb = new Uint8Array(n * 3);
   const opaque = new Uint8Array(n);
   const alphaThr = 128;
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
-    rgb[p] = data[i * 4];
-    rgb[p + 1] = data[i * 4 + 1];
-    rgb[p + 2] = data[i * 4 + 2];
-    opaque[i] = data[i * 4 + 3] >= alphaThr ? 1 : 0;
+  for (let i = 0; i < n; i++) {
+    const p = i * 3;
+    const d = i * 4;
+    rgb[p] = data[d];
+    rgb[p + 1] = data[d + 1];
+    rgb[p + 2] = data[d + 2];
+    opaque[i] = data[d + 3] >= alphaThr ? 1 : 0;
   }
 
   const mode = opt.mode === "bw" ? "bw" : "color";
@@ -398,46 +400,52 @@ function polyArea(pts) {
 
 function findContours(grid, pw, ph) {
   const contours = [];
-  const at = (x, y) => (x >= 0 && x < pw && y >= 0 && y < ph && grid[y * pw + x] ? 1 : 0);
-  const dir = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-  const visited = new Set();
+  const at = (x, y) => x >= 0 && x < pw && y >= 0 && y < ph && grid[y * pw + x] !== 0;
+  const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const used = new Uint8Array(pw * ph);
+
+  const moore = (sx, sy) => {
+    const path = [];
+    let x = sx;
+    let y = sy;
+    let back = 4;
+    let guard = 0;
+    do {
+      const ci = y * pw + x;
+      path.push([x, y]);
+      used[ci] = 1;
+      let found = false;
+      for (let k = 0; k < 8; k++) {
+        const d = (back + k) % 8;
+        const nx = x + dirs[d][0];
+        const ny = y + dirs[d][1];
+        if (at(nx, ny)) {
+          x = nx;
+          y = ny;
+          back = (d + 4) % 8;
+          found = true;
+          break;
+        }
+      }
+      if (!found) break;
+      guard++;
+    } while ((x !== sx || y !== sy) && guard < pw * ph * 4);
+    return path.length >= 3 ? path : null;
+  };
 
   for (let y = 0; y < ph; y++) {
     for (let x = 0; x < pw; x++) {
-      if (!at(x, y) || (x > 0 && at(x - 1, y))) continue;
-      const start = `${x},${y}`;
-      if (visited.has(start)) continue;
-      const path = [];
-      let cx = x;
-      let cy = y;
-      let prev = 3;
-      let guard = 0;
-      do {
-        path.push([cx, cy]);
-        visited.add(`${cx},${cy}`);
-        let nx = cx;
-        let ny = cy;
-        let nprev = prev;
-        let found = false;
-        for (let k = 0; k < 4; k++) {
-          const d = (prev + k) % 4;
-          const tx = cx + dir[d][0];
-          const ty = cy + dir[d][1];
-          if (at(tx, ty)) {
-            nx = tx;
-            ny = ty;
-            nprev = (d + 3) % 4;
-            found = true;
-            break;
-          }
-        }
-        if (!found) break;
-        cx = nx;
-        cy = ny;
-        prev = nprev;
-        guard++;
-      } while ((cx !== x || cy !== y) && guard < pw * ph * 8);
-      if (path.length >= 3) contours.push(path);
+      if (!at(x, y) || used[y * pw + x]) continue;
+      if (x > 0 && at(x - 1, y)) continue;
+      const path = moore(x, y);
+      if (path) contours.push(path);
+    }
+  }
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) {
+      if (!at(x, y) || used[y * pw + x]) continue;
+      const path = moore(x, y);
+      if (path) contours.push(path);
     }
   }
   return contours;

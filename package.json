@@ -1,0 +1,11 @@
+{
+  "name": "image-to-vector-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "mkdir -p vendor && cp node_modules/@pixagram/vtracer/dist/inline.js vendor/vtracer-inline.js"
+  },
+  "dependencies": {
+    "@pixagram/vtracer": "0.1.1"
+  }
+}

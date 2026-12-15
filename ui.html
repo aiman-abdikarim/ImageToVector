@@ -258,7 +258,7 @@ async function hasBackend() {
   return backendReady;
 }
 
-function builtinOptions() {
+function traceOptionsFromUi() {
   return {
     mode: state.mode,
     colors: $("colors").value,
@@ -270,6 +270,17 @@ function builtinOptions() {
     smooth: $("smooth").checked ? 1 : 0,
     corner: $("corner").value,
     scale: $("scale").value,
+    clustering: $("clustering").value,
+    hierarchical: $("hierarchical").value,
+    curve: $("curve").value,
+    speckle: $("speckle").value,
+    color_precision: $("color_precision").value,
+    layer_difference: $("layer_difference").value,
+    length_threshold: $("length_threshold").value,
+    splice_threshold: $("splice_threshold").value,
+    simplify: $("simplify").value,
+    adaptive: $("adaptive").checked ? 1 : 0,
+    watershed_detail: $("watershed_detail").value,
   };
 }
 
@@ -362,16 +373,21 @@ async function convert() {
   const signal = ctrl.signal;
   setBusy(true);
   try {
-  const useClient = state.engine === "builtin" && !(await hasBackend());
+  const useClient = !(await hasBackend());
   if (useClient) {
-    const { vectorizeBuiltinBlob } = await import("./builtin-vectorize.js");
-    const { svg, paths, ms } = await vectorizeBuiltinBlob(blob, builtinOptions());
+    const opt = traceOptionsFromUi();
+    if (state.engine === "builtin") {
+      const { vectorizeBuiltinBlob } = await import("./builtin-vectorize.js");
+      const { svg, paths, ms } = await vectorizeBuiltinBlob(blob, opt);
+      if (signal.aborted) return;
+      showSvg(svg, { bytes: new TextEncoder().encode(svg).length, paths, ms });
+      return;
+    }
+    const { vectorizeVtracerBlob } = await import("./vtracer-client.js");
+    const { svg, paths, ms, bytes } = await vectorizeVtracerBlob(blob, opt);
     if (signal.aborted) return;
-    showSvg(svg, { bytes: new TextEncoder().encode(svg).length, paths, ms });
+    showSvg(svg, { bytes, paths, ms });
     return;
-  }
-  if (state.engine === "vtracer" && !(await hasBackend())) {
-    throw new Error("vtracer только при локальном запуске (./run.command)");
   }
   const q = new URLSearchParams({ engine: state.engine, mode: state.mode });
   for (const s of sliders) if (s !== "maxside" && s !== "threshold") q.set(s, $(s).value);
@@ -429,14 +445,10 @@ $("download").onclick = () => {
 async function boot() {
   const bh = await hasBackend();
   if (!bh) {
-    state.engine = "builtin";
-    const vt = document.querySelector('#engine button[data-engine="vtracer"]');
-    vt.disabled = true;
-    vt.title = "Доступен только при локальном запуске";
     const banner = $("clientBanner");
     banner.textContent = staticHost
-      ? "Конвертация в браузере (встроенный движок). Для vtracer запустите проект локально."
-      : "Сервер не найден — работает встроенный движок в браузере.";
+      ? "Конвертация в браузере (vtracer WASM). Встроенный движок — альтернатива без WASM."
+      : "Сервер не найден — конвертация в браузере (vtracer WASM / встроенный).";
     banner.classList.remove("hidden");
   }
   applyPreset("illustration");

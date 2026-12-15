@@ -78,9 +78,16 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, page.read_bytes(), "text/html; charset=utf-8")
         elif path == "/ui.html":
             self._send(200, (ROOT / "ui.html").read_bytes(), "text/html; charset=utf-8")
-        elif path == "/builtin-vectorize.js":
-            self._send(200, (ROOT / "builtin-vectorize.js").read_bytes(),
+        elif path in ("/builtin-vectorize.js", "/vtracer-client.js"):
+            self._send(200, (ROOT / path.lstrip("/")).read_bytes(),
                         "application/javascript; charset=utf-8")
+        elif path.startswith("/vendor/"):
+            rel = ROOT / path.lstrip("/")
+            if rel.is_file():
+                ctype = "application/wasm" if path.endswith(".wasm") else "application/javascript; charset=utf-8"
+                self._send(200, rel.read_bytes(), ctype)
+            else:
+                self._send(404, b"not found", "text/plain")
         else:
             self._send(404, b"not found", "text/plain")
 
